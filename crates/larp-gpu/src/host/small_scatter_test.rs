@@ -1,7 +1,7 @@
 //! Run in a fresh process. The title feed and its shadow live until exit.
 use super::{
-    CopyBatch, FINISHED, HEAP_SCATTER, HeapScatter, PreludeSends, STARTED, bury, heap_scatter_on,
-    host, keep_small, prepend_batch, scatter_alias_barrier, small_scatter,
+    CopyBatch, FINISHED, HEAP_SCATTER, HeapDrain, HeapScatter, PreludeSends, STARTED, bury,
+    heap_scatter_on, host, keep_small, prepend_batch, scatter_alias_barrier, small_scatter,
 };
 use crate::heapfeed::{self, Event};
 use crate::hostmem::Pool;
@@ -77,12 +77,17 @@ fn mixed_heap_scatter_d3d12() {
         let graphics_before = submitted[GRAPHICS];
         let mut alias_expected = Vec::new();
         if pass == 0 {
-            host.heap_send(&mut submitted, number, None, &mut batch);
+            host.heap_send(&mut submitted, number, None, &mut batch, HeapDrain::Final);
         } else {
             let salt = (pass * 43) as u8;
             write(title, LINE, 48 << 10, salt);
-            host.heap_send(&mut submitted, number, prelude.as_mut(), &mut batch);
-            batch.flush(host, number);
+            host.heap_send(
+                &mut submitted,
+                number,
+                prelude.as_mut(),
+                &mut batch,
+                HeapDrain::Early,
+            );
             assert_eq!(scatter.sent_graphics_fence.load(Ordering::Acquire), before);
             assert_eq!(scatter.waited.load(Ordering::Relaxed), before);
 
@@ -103,7 +108,17 @@ fn mixed_heap_scatter_d3d12() {
                     (salt + 19).wrapping_add(row as u8),
                 );
             }
-            host.heap_send(&mut submitted, number, prelude.as_mut(), &mut batch);
+            host.heap_send(
+                &mut submitted,
+                number,
+                prelude.as_mut(),
+                &mut batch,
+                if pass % 2 == 0 {
+                    HeapDrain::Early
+                } else {
+                    HeapDrain::Final
+                },
+            );
             assert_eq!(scatter.sent_graphics_fence.load(Ordering::Acquire), before);
             assert_eq!(submitted[GRAPHICS], graphics_before);
             if let Some(p) = prelude.as_mut() {
@@ -123,7 +138,13 @@ fn mixed_heap_scatter_d3d12() {
             }
             if pass % 2 == 0 {
                 write(title, LINE + 32, 24 << 10, salt.wrapping_add(101));
-                host.heap_send(&mut submitted, number, prelude.as_mut(), &mut batch);
+                host.heap_send(
+                    &mut submitted,
+                    number,
+                    prelude.as_mut(),
+                    &mut batch,
+                    HeapDrain::Early,
+                );
                 assert!(
                     prelude
                         .as_ref()
@@ -158,7 +179,13 @@ fn mixed_heap_scatter_d3d12() {
                         (row as u8).wrapping_add(53),
                     );
                 }
-                host.heap_send(&mut submitted, number, prelude.as_mut(), &mut batch);
+                host.heap_send(
+                    &mut submitted,
+                    number,
+                    prelude.as_mut(),
+                    &mut batch,
+                    HeapDrain::Final,
+                );
             }
         }
         batch.flush(host, number);
